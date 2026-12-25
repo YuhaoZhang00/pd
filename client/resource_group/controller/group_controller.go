@@ -243,7 +243,8 @@ func newGroupCostController(
 	gc.mu.consumption = &rmpb.Consumption{}
 	gc.mu.storeCounter = make(map[uint64]*rmpb.Consumption)
 	gc.mu.globalCounter = &rmpb.Consumption{}
-	gc.ruTimeline = newRUTimeline(time.Now())
+	// EXPERIMENT (T040 / #11304 A/B): disable ruTimeline to isolate its hot-path overhead.
+	gc.ruTimeline = nil
 	// TODO: re-init the state if user change mode from RU to RAW mode.
 	gc.initRunState()
 	return gc, nil
@@ -668,7 +669,6 @@ func (gc *groupCostController) onRequestWaitImpl(
 		gc.metrics.observePagingRequest(bytesForEst)
 	}
 
-	gc.ruTimeline.record(reportedDelta.RRU, reportedDelta.WRU)
 	gc.mu.Lock()
 	// Calculate the penalty of the store
 	penalty = &rmpb.Consumption{}
@@ -712,7 +712,6 @@ func (gc *groupCostController) onResponseImpl(
 		}
 	}
 
-	gc.ruTimeline.record(reportedDelta.RRU, reportedDelta.WRU)
 	gc.mu.Lock()
 	add(gc.mu.consumption, reportedDelta)
 	add(gc.mu.storeCounter[req.StoreID()], count)
@@ -733,7 +732,6 @@ func (gc *groupCostController) onResponseWaitImpl(
 	reportedDelta := reportedResponseConsumption(gc.calculators, req, delta)
 	// TiKV has already done the work, so the timeline records it even if the
 	// wait below fails.
-	gc.ruTimeline.record(reportedDelta.RRU, reportedDelta.WRU)
 	// `count` is the full per-request consumption (BeforeKVRequest + AfterKVRequest).
 	count := &rmpb.Consumption{}
 	*count = *delta
